@@ -75,7 +75,7 @@ impl ZellijPlugin for State {
         self.plugin_id = Some(ids.plugin_id);
         let initial = ids.initial_cwd.to_string_lossy().into_owned();
         let platform = platform::Platform::detect(&initial);
-        let cwd = platform::Platform::normalize(&ids.initial_cwd);
+        let cwd = platform::Platform::normalize(&ids.initial_cwd, platform);
         self.files = Files::new(cwd.clone(), platform, &configuration);
         subscribe(&[
             EventType::Key,

@@ -38,15 +38,23 @@ pub fn paint(
     if rows == 0 || cols == 0 {
         return Frame { lines, hits };
     }
-    put(&mut lines, 0, field(&files.find_line(), cols, chrome));
+    put(
+        &mut lines,
+        0,
+        field(&fit_end(&visible(&files.find_line()), cols), cols, chrome),
+    );
     put(
         &mut lines,
         1,
-        field(&fit_end(&files.path_line(), cols), cols, chrome),
+        field(&fit_end(&visible(&files.path_line()), cols), cols, chrome),
     );
     if rows > 2 {
         let blank = notice.unwrap_or("");
-        put(&mut lines, 2, field(&fit_end(blank, cols), cols, chrome));
+        put(
+            &mut lines,
+            2,
+            field(&fit_end(&visible(blank), cols), cols, chrome),
+        );
     }
     let shown = files.rows(rows);
     for (offset, row) in shown.iter().enumerate() {
@@ -70,15 +78,16 @@ pub fn paint(
 }
 
 fn paint_row(row: &crate::model::Row, cols: usize, chrome: &Chrome) -> String {
+    let (name, marks) = visible_marks(&row.name, &row.marks);
     let size = row.size.map(format_size).unwrap_or_default();
-    let name_width = UnicodeWidthStr::width(row.name.as_str());
+    let name_width = UnicodeWidthStr::width(name.as_str());
     let size_width = UnicodeWidthStr::width(size.as_str());
     let (name, size) = if size.is_empty() {
-        (fit_end(&row.name, cols), String::new())
+        (fit_end(&name, cols), String::new())
     } else if name_width + size_width + 1 < cols {
-        (row.name.clone(), size)
+        (name.clone(), size)
     } else {
-        (fit_end(&row.name, cols), String::new())
+        (fit_end(&name, cols), String::new())
     };
     if row.selected {
         let gap = cols.saturating_sub(
@@ -91,7 +100,7 @@ fn paint_row(row: &crate::model::Row, cols: usize, chrome: &Chrome) -> String {
     let mut out = String::new();
     out.push_str(&paint_marked(
         &name,
-        &row.marks,
+        &marks,
         name_color,
         chrome.ctrl,
         chrome.bar,
@@ -226,8 +235,30 @@ fn paint_marked(text: &str, marks: &[usize], fg: Ink, mark: Ink, bg: Ink) -> Str
     out
 }
 
+fn visible(text: &str) -> String {
+    text.chars()
+        .map(|ch| if ch.is_control() { '\u{fffd}' } else { ch })
+        .collect()
+}
+
+fn visible_marks(text: &str, marks: &[usize]) -> (String, Vec<usize>) {
+    let marked: std::collections::BTreeSet<usize> = marks.iter().copied().collect();
+    let mut out = String::new();
+    let mut shifted = Vec::new();
+    let mut byte = 0usize;
+    for ch in text.chars() {
+        if marked.contains(&byte) {
+            shifted.push(out.len());
+        }
+        out.push(if ch.is_control() { '\u{fffd}' } else { ch });
+        byte += ch.len_utf8();
+    }
+    (out, shifted)
+}
+
 fn paint_plain(text: &str, fg: Ink, bg: Ink, cols: usize) -> String {
-    let pad = cols.saturating_sub(UnicodeWidthStr::width(text));
+    let text = visible(text);
+    let pad = cols.saturating_sub(UnicodeWidthStr::width(text.as_str()));
     format!(
         "\u{1b}[0m\u{1b}[{};{}m{text}{}\u{1b}[0m",
         fg.fg(),
@@ -286,6 +317,67 @@ mod tests {
         assert!(plain.contains("/tmp"));
         assert!(plain.contains("README.md"));
         assert!(plain.contains("24 B"));
+    }
+
+    #[test]
+    fn a_control_character_in_a_name_stays_on_its_row() {
+        let mut files = Files::new(PathBuf::from("/tmp"), Platform::Unix, &BTreeMap::new());
+        files.apply_listing(vec![(
+            PathBuf::from("/host/a\nb\u{1b}[2Jc"),
+            Some(FileMetadata {
+                is_dir: false,
+                is_file: true,
+                is_symlink: false,
+                len: 1,
+            }),
+        )]);
+        let frame = paint(&files, &Chrome::default(), 10, 40, None);
+        let line = &frame.lines[3];
+        assert!(!line.contains('\n'));
+        assert!(sgr_only(line));
+        let plain = strip(line);
+        assert!(plain.contains('\u{fffd}'));
+        assert!(plain.contains("[2J"));
+        let down = zellij_tile::prelude::KeyWithModifier {
+            bare_key: zellij_tile::prelude::BareKey::Down,
+            key_modifiers: Default::default(),
+        };
+        let enter = zellij_tile::prelude::KeyWithModifier {
+            bare_key: zellij_tile::prelude::BareKey::Enter,
+            key_modifiers: Default::default(),
+        };
+        files.on_key(&down);
+        assert_eq!(
+            files.on_key(&enter),
+            crate::model::Effect::OpenFile {
+                path: PathBuf::from("/tmp/a\nb\u{1b}[2Jc"),
+                cwd: Some(PathBuf::from("/tmp")),
+                in_place: false,
+            }
+        );
+    }
+
+    fn sgr_only(line: &str) -> bool {
+        let mut chars = line.chars();
+        while let Some(ch) = chars.next() {
+            if ch != '\u{1b}' {
+                continue;
+            }
+            if chars.next() != Some('[') {
+                return false;
+            }
+            let mut end = ' ';
+            for next in chars.by_ref() {
+                if next.is_ascii_alphabetic() {
+                    end = next;
+                    break;
+                }
+            }
+            if end != 'm' {
+                return false;
+            }
+        }
+        true
     }
 
     fn strip(line: &str) -> String {

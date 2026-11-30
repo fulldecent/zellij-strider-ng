@@ -98,7 +98,7 @@ Enter on a directory still changes folder. Enter on a file sends that file. Ente
 | `show_hidden_files` | `true` lists names that start with `.`. The default hides them. |
 | `close_on_selection` | `true` opens the chosen path in place of this pane. |
 
-Symlinks are skipped. Sizes use decimal units: `1500` bytes is `1.5 kB`.
+Symlinks are skipped. Sizes use decimal units: `1500` bytes is `1.5 kB`. A backslash is a separator on Windows and a normal character on Unix. A control character in a name is drawn as a replacement character, and the opened path keeps the original characters. An active find is rebuilt when the directory listing changes.
 
 Changing a folder needs Full Hd Access. The host lists that folder and sends `FileSystemUpdate`. Listing the directory Zellij opened uses `scan_host_folder` and does not need that permission. Opening a file needs Open Files. Opening a terminal needs Open Terminals Or Plugins. The pane title needs Change Application State, and the title is not cached before that grant. A filepicker reply needs Message And Launch Other Plugins, or Read Cli Pipes when the request came from the command line. Read Application State is what lets a mode update supply the theme.
 

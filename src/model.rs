@@ -4,7 +4,7 @@
 //! opened. `..` and a bare backspace move to the parent. Enter opens a
 //! directory, opens a file, or answers a filepicker request.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use fuzzy_matcher::skim::SkimMatcherV2;
@@ -142,7 +142,7 @@ impl Files {
         let path = config
             .get("caller_cwd")
             .or_else(|| config.get("cwd"))
-            .map(|cwd| Platform::normalize(&PathBuf::from(cwd)))
+            .map(|cwd| Platform::normalize(&PathBuf::from(cwd), platform))
             .unwrap_or_else(|| initial_cwd.clone());
         let show_hidden = config
             .get("show_hidden_files")
@@ -185,12 +185,12 @@ impl Files {
         if self.virtual_root {
             "Computer".to_owned()
         } else {
-            Platform::to_host_display(&self.path, self.platform)
+            visible(&Platform::to_host_display(&self.path, self.platform))
         }
     }
 
     pub fn find_line(&self) -> String {
-        format!("Find: {}_", self.search)
+        format!("Find: {}_", visible(&self.search))
     }
 
     pub fn bars(&self) -> Vec<(Bar, &'static str, &'static str)> {
@@ -322,15 +322,18 @@ impl Files {
 
     pub fn apply_listing(&mut self, paths: Vec<(PathBuf, Option<FileMetadata>)>) {
         if self.virtual_root {
-            self.volumes = volume_entries(paths);
+            self.volumes = volume_entries(paths, self.platform);
             if self.volume_selected >= self.volumes.len() {
                 self.volume_selected = 0;
             }
             return;
         }
-        self.files = directory_entries(&self.path, paths, self.hide_hidden);
+        self.files = directory_entries(&self.path, paths, self.hide_hidden, self.platform);
         if self.selected.is_some_and(|index| index >= self.files.len()) {
             self.selected = None;
+        }
+        if self.searching {
+            self.refresh_search();
         }
     }
 
@@ -617,7 +620,10 @@ impl Files {
         if self.virtual_root {
             let entry = self.volumes.get(index)?;
             return Some(Row {
-                name: Platform::virtual_root_display_name(entry.path(), self.platform),
+                name: visible(&Platform::virtual_root_display_name(
+                    entry.path(),
+                    self.platform,
+                )),
                 size: None,
                 folder: true,
                 marks: Vec::new(),
@@ -637,6 +643,7 @@ impl Files {
         if entry.is_folder() {
             name.push(self.platform.separator());
         }
+        let (name, marks) = visible_marks(&name, &marks);
         Row {
             name,
             size: entry.size(),
@@ -645,6 +652,29 @@ impl Files {
             selected,
         }
     }
+}
+
+/// A control character in a file name must not be written to the terminal.
+/// The path used to open or reply keeps the original characters.
+fn visible(text: &str) -> String {
+    text.chars()
+        .map(|ch| if ch.is_control() { '\u{fffd}' } else { ch })
+        .collect()
+}
+
+fn visible_marks(text: &str, marks: &[usize]) -> (String, Vec<usize>) {
+    let marked: BTreeSet<usize> = marks.iter().copied().collect();
+    let mut out = String::new();
+    let mut shifted = Vec::new();
+    let mut byte = 0usize;
+    for ch in text.chars() {
+        if marked.contains(&byte) {
+            shifted.push(out.len());
+        }
+        out.push(if ch.is_control() { '\u{fffd}' } else { ch });
+        byte += ch.len_utf8();
+    }
+    (out, shifted)
 }
 
 fn list_height(rows: usize) -> usize {
@@ -687,10 +717,11 @@ fn directory_entries(
     directory: &Path,
     paths: Vec<(PathBuf, Option<FileMetadata>)>,
     hide_hidden: bool,
+    platform: Platform,
 ) -> Vec<FsEntry> {
     let mut files = Vec::new();
     for (entry, metadata) in paths {
-        let entry = Platform::normalize(&entry);
+        let entry = Platform::normalize(&entry, platform);
         let relative = entry.strip_prefix("/host").unwrap_or(&entry);
         let entry = directory.join(relative);
         if metadata.is_some_and(|metadata| metadata.is_symlink) {
@@ -710,10 +741,10 @@ fn directory_entries(
     files
 }
 
-fn volume_entries(paths: Vec<(PathBuf, Option<FileMetadata>)>) -> Vec<FsEntry> {
+fn volume_entries(paths: Vec<(PathBuf, Option<FileMetadata>)>, platform: Platform) -> Vec<FsEntry> {
     let mut entries: Vec<FsEntry> = paths
         .into_iter()
-        .map(|(path, _)| FsEntry::Dir(Platform::normalize(&path)))
+        .map(|(path, _)| FsEntry::Dir(Platform::normalize(&path, platform)))
         .collect();
     entries.sort_unstable_by(|left, right| {
         let left_drive = !left.path().to_string_lossy().starts_with("//");
@@ -892,6 +923,38 @@ mod tests {
         ]);
         let names: Vec<_> = files.rows(12).into_iter().map(|row| row.name).collect();
         assert_eq!(names, vec![".git/".to_owned(), "src/".to_owned()]);
+    }
+
+    #[test]
+    fn a_listing_refreshes_the_active_find() {
+        let mut files = files_at("/tmp");
+        files.on_key(&plain('m'));
+        assert!(files.rows(12).is_empty());
+        load_sample(&mut files);
+        let names: Vec<_> = files.rows(12).into_iter().map(|row| row.name).collect();
+        assert_eq!(names, vec!["README.md".to_owned()]);
+        files.apply_listing(vec![(PathBuf::from("/host/src"), Some(meta(true, 0)))]);
+        assert!(files.rows(12).is_empty());
+    }
+
+    #[test]
+    fn a_unix_backslash_stays_in_the_file_name() {
+        let mut files = files_at("/tmp");
+        files.apply_listing(vec![(
+            PathBuf::from("/host/report\\draft.txt"),
+            Some(meta(false, 3)),
+        )]);
+        let names: Vec<_> = files.rows(12).into_iter().map(|row| row.name).collect();
+        assert_eq!(names, vec!["report\\draft.txt".to_owned()]);
+        files.on_key(&bare(BareKey::Down));
+        assert_eq!(
+            files.on_key(&bare(BareKey::Enter)),
+            Effect::OpenFile {
+                path: PathBuf::from("/tmp/report\\draft.txt"),
+                cwd: Some(PathBuf::from("/tmp")),
+                in_place: false,
+            }
+        );
     }
 
     #[test]

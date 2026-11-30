@@ -25,7 +25,12 @@ impl Platform {
         Platform::Unix
     }
 
-    pub fn normalize(path: &Path) -> PathBuf {
+    /// Windows stores `\` as `/` because the wasm `PathBuf` only parses `/`.
+    /// On Unix a backslash is a normal character in a name.
+    pub fn normalize(path: &Path, platform: Platform) -> PathBuf {
+        if platform != Platform::Windows {
+            return path.to_path_buf();
+        }
         let text = path.to_string_lossy();
         if text.contains('\\') {
             PathBuf::from(text.replace('\\', "/"))
@@ -117,8 +122,12 @@ mod tests {
     #[test]
     fn normalize_and_display() {
         assert_eq!(
-            Platform::normalize(&PathBuf::from("C:\\Users\\ada")),
+            Platform::normalize(&PathBuf::from("C:\\Users\\ada"), Platform::Windows),
             PathBuf::from("C:/Users/ada")
+        );
+        assert_eq!(
+            Platform::normalize(&PathBuf::from("/host/report\\draft.txt"), Platform::Unix),
+            PathBuf::from("/host/report\\draft.txt")
         );
         assert_eq!(
             Platform::to_host_display(&PathBuf::from("C:/Users/ada"), Platform::Windows),
