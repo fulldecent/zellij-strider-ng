@@ -2,9 +2,10 @@ layout {
     pane size=1 borderless=true {
         plugin location="tab-bar"
     }
-    pane {
+    pane size="20%" {
         plugin location="file:./target/wasm32-wasip1/debug/plugin.wasm"
     }
+    pane
     pane size=1 borderless=true {
         plugin location="status-bar"
     }

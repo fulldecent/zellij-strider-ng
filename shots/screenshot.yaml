@@ -1,12 +1,14 @@
-# ModeUpdate supplies the session theme, Styling::from(default_palette()).
-# Styling::default() is gray on gray. A Zellij session sends ModeUpdate, and
-# that is the picture this snapshot records.
+# ModeUpdate supplies the session theme. GetZellijVersion in this host returns 0.45.1.
+# The host initial directory is /tmp. FileSystemUpdate paths are under /host.
 name: screenshot
 plugin: ../target/wasm32-wasip1/release/plugin.wasm
 geometry:
-  rows: 4
-  cols: 24
+  rows: 16
+  cols: 36
 steps:
+  - action: grant_permissions
   - action: mode_update
     mode: normal
     session: demo
+  - action: event_json
+    json: '{"FileSystemUpdate":[["/host/src",{"is_dir":true,"is_file":false,"is_symlink":false,"len":0}],["/host/README.md",{"is_dir":false,"is_file":true,"is_symlink":false,"len":24}]]}'
