@@ -1,11 +1,13 @@
 [package]
 name = "plugin"
-version = "0.5.0"
+version = "0.1.0"
 edition = "2021"
 license = "MIT"
 authors = ["William Entriken"]
-description = "Zellij Slashes Pane: a Zellij plugin that fills its area with slash characters."
-repository = "https://github.com/fulldecent/zellij-plugin-template"
+description = "Zellij Strider: a file list and the filepicker."
+repository = "https://github.com/fulldecent/zellij-strider-ng"
 
 [dependencies]
+fuzzy-matcher = "0.3.7"
+unicode-width = "0.2"
 zellij-tile = "0.46.1"
