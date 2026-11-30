@@ -42,6 +42,7 @@ struct State {
     titled: Option<String>,
     plugin_id: Option<u32>,
     hits: Vec<Hit>,
+    bar_hover: Option<Bar>,
     notice: Option<&'static str>,
     pending_folder: Option<PathBuf>,
     pending_volumes: bool,
@@ -58,6 +59,7 @@ impl Default for State {
             titled: None,
             plugin_id: None,
             hits: Vec::new(),
+            bar_hover: None,
             notice: None,
             pending_folder: None,
             pending_volumes: false,
@@ -141,7 +143,14 @@ impl ZellijPlugin for State {
         }
         self.rendered_rows = rows;
         self.retitle();
-        let frame = paint(&self.files, &self.chrome, rows, cols, self.notice);
+        let frame = paint(
+            &self.files,
+            &self.chrome,
+            rows,
+            cols,
+            self.notice,
+            self.bar_hover,
+        );
         show_cursor(None);
         self.hits = frame.hits;
         print!("\u{1b}[?7l");
@@ -163,12 +172,19 @@ impl State {
                 let effect = self.files.on_bar(Bar::Down);
                 self.run(effect)
             }
-            Mouse::Hover(line, _) if line >= 0 => {
+            Mouse::Hover(line, column) => {
+                if line < 0 {
+                    return self.bar_hover.take().is_some();
+                }
                 let line = line as usize;
                 if self.bar_at(line).is_some() {
-                    return false;
+                    let next = self.bar_at_column(line, column);
+                    let changed = self.bar_hover != next;
+                    self.bar_hover = next;
+                    return changed;
                 }
-                self.files.hover(line, self.rendered_rows)
+                let cleared = self.bar_hover.take().is_some();
+                cleared || self.files.hover(line, self.rendered_rows)
             }
             Mouse::LeftClick(line, column) if line >= 0 => {
                 let line = line as usize;
