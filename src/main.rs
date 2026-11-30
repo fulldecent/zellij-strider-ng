@@ -42,6 +42,7 @@ struct State {
     titled: Option<String>,
     plugin_id: Option<u32>,
     hits: Vec<Hit>,
+    bar_hover: Option<Bar>,
     notice: Option<&'static str>,
     pending_folder: Option<PathBuf>,
     pending_volumes: bool,
@@ -58,6 +59,7 @@ impl Default for State {
             titled: None,
             plugin_id: None,
             hits: Vec::new(),
+            bar_hover: None,
             notice: None,
             pending_folder: None,
             pending_volumes: false,
@@ -141,7 +143,14 @@ impl ZellijPlugin for State {
         }
         self.rendered_rows = rows;
         self.retitle();
-        let frame = paint(&self.files, &self.chrome, rows, cols, self.notice);
+        let frame = paint(
+            &self.files,
+            &self.chrome,
+            rows,
+            cols,
+            self.notice,
+            self.bar_hover,
+        );
         show_cursor(None);
         self.hits = frame.hits;
         print!("\u{1b}[?7l");
@@ -163,12 +172,20 @@ impl State {
                 let effect = self.files.on_bar(Bar::Down);
                 self.run(effect)
             }
-            Mouse::Hover(line, _) if line >= 0 => {
+            Mouse::Hover(line, column) => {
+                if line < 0 {
+                    return self.bar_hover.take().is_some();
+                }
                 let line = line as usize;
                 if self.bar_at(line).is_some() {
-                    return false;
+                    let next = self.bar_at_column(line, column);
+                    let changed = self.bar_hover != next;
+                    self.bar_hover = next;
+                    return changed;
                 }
-                self.files.hover(line, self.rendered_rows)
+                let cleared = self.bar_hover.take().is_some();
+                let row_changed = self.files.hover(line, self.rendered_rows);
+                cleared || row_changed
             }
             Mouse::LeftClick(line, column) if line >= 0 => {
                 let line = line as usize;
@@ -300,4 +317,43 @@ impl State {
 
 fn needs_grant(effect: &Effect) -> bool {
     !matches!(effect, Effect::None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta(is_dir: bool, len: u64) -> FileMetadata {
+        FileMetadata {
+            is_dir,
+            is_file: !is_dir,
+            is_symlink: false,
+            len,
+        }
+    }
+
+    #[test]
+    fn moving_from_a_shortcut_onto_a_file_selects_that_file() {
+        let mut state = State {
+            files: Files::new(PathBuf::from("/tmp"), Platform::Unix, &BTreeMap::new()),
+            rendered_rows: 12,
+            bar_hover: Some(Bar::Enter),
+            ..State::default()
+        };
+        state.files.apply_listing(vec![
+            (PathBuf::from("/host/a"), Some(meta(false, 1))),
+            (PathBuf::from("/host/b"), Some(meta(false, 1))),
+        ]);
+        let changed = state.on_mouse(Mouse::Hover(4, 0));
+        assert!(changed);
+        assert!(state.bar_hover.is_none());
+        let selected: Vec<_> = state
+            .files
+            .rows(12)
+            .into_iter()
+            .filter(|row| row.selected)
+            .map(|row| row.name)
+            .collect();
+        assert_eq!(selected, vec!["b".to_owned()]);
+    }
 }
