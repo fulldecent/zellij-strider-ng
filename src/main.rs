@@ -184,7 +184,8 @@ impl State {
                     return changed;
                 }
                 let cleared = self.bar_hover.take().is_some();
-                cleared || self.files.hover(line, self.rendered_rows)
+                let row_changed = self.files.hover(line, self.rendered_rows);
+                cleared || row_changed
             }
             Mouse::LeftClick(line, column) if line >= 0 => {
                 let line = line as usize;
@@ -316,4 +317,43 @@ impl State {
 
 fn needs_grant(effect: &Effect) -> bool {
     !matches!(effect, Effect::None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn meta(is_dir: bool, len: u64) -> FileMetadata {
+        FileMetadata {
+            is_dir,
+            is_file: !is_dir,
+            is_symlink: false,
+            len,
+        }
+    }
+
+    #[test]
+    fn moving_from_a_shortcut_onto_a_file_selects_that_file() {
+        let mut state = State {
+            files: Files::new(PathBuf::from("/tmp"), Platform::Unix, &BTreeMap::new()),
+            rendered_rows: 12,
+            bar_hover: Some(Bar::Enter),
+            ..State::default()
+        };
+        state.files.apply_listing(vec![
+            (PathBuf::from("/host/a"), Some(meta(false, 1))),
+            (PathBuf::from("/host/b"), Some(meta(false, 1))),
+        ]);
+        let changed = state.on_mouse(Mouse::Hover(4, 0));
+        assert!(changed);
+        assert!(state.bar_hover.is_none());
+        let selected: Vec<_> = state
+            .files
+            .rows(12)
+            .into_iter()
+            .filter(|row| row.selected)
+            .map(|row| row.name)
+            .collect();
+        assert_eq!(selected, vec!["b".to_owned()]);
+    }
 }
