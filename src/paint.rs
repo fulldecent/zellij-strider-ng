@@ -32,6 +32,7 @@ pub fn paint(
     rows: usize,
     cols: usize,
     notice: Option<&str>,
+    hovered: Option<Bar>,
 ) -> Frame {
     let mut lines = vec![String::new(); rows];
     let mut hits = Vec::new();
@@ -65,7 +66,7 @@ pub fn paint(
         put(&mut lines, y, paint_row(row, cols, chrome));
     }
     if let Some(y) = rows.checked_sub(1) {
-        let (line, bar_hits) = key_bar(&files.bars(), cols, chrome);
+        let (line, bar_hits) = key_bar(&files.bars(), cols, chrome, hovered);
         put(&mut lines, y, line);
         hits.extend(bar_hits.into_iter().map(|(x0, x1, bar)| Hit {
             y,
@@ -131,33 +132,102 @@ fn field(text: &str, cols: usize, chrome: &Chrome) -> String {
     paint_plain(text, chrome.light, chrome.bar, cols)
 }
 
+struct Piece {
+    text: String,
+    /// A key name. A label and its pads are not keys.
+    key: bool,
+    bar: Option<Bar>,
+}
+
 fn key_bar(
     bars: &[(Bar, &str, &str)],
     cols: usize,
     chrome: &Chrome,
+    hovered: Option<Bar>,
 ) -> (String, Vec<(usize, usize, Bar)>) {
     let drawn = fit_bar(bars, cols);
+    let pieces = pieces_of(&drawn);
+    let grouped = hovered.is_some_and(|bar| labeled(&pieces, bar));
     let mut hits = Vec::new();
     let mut out = String::new();
     let mut x = 0usize;
-    for (bar, key, label) in &drawn {
-        let piece = if label.is_empty() {
-            format!(" {key} ")
-        } else {
-            format!(" {key} {label} ")
-        };
-        let width = UnicodeWidthStr::width(piece.as_str());
+    for piece in &pieces {
+        let width = UnicodeWidthStr::width(piece.text.as_str());
         if x + width > cols && x > 0 {
             break;
         }
-        hits.push((x, x + width, *bar));
-        out.push_str(&paint_plain(&piece, chrome.dark, chrome.light, width));
+        if let Some(bar) = piece.bar {
+            if let Some((_, end, last)) = hits.last_mut() {
+                if *last == bar && *end == x {
+                    *end = x + width;
+                } else {
+                    hits.push((x, x + width, bar));
+                }
+            } else {
+                hits.push((x, x + width, bar));
+            }
+        }
+        let hot = piece.bar.is_some() && piece.bar == hovered;
+        let (fg, bg) = button_colors(piece.key, hot, grouped, chrome);
+        out.push_str(&paint_plain(&piece.text, fg, bg, width));
         x += width;
     }
     if x < cols {
         out.push_str(&paint_plain("", chrome.ctrl, chrome.bar, cols - x));
     }
     (out, hits)
+}
+
+fn pieces_of(drawn: &[(Bar, String, String)]) -> Vec<Piece> {
+    let mut pieces = Vec::new();
+    for (bar, key, label) in drawn {
+        if label.is_empty() {
+            pieces.push(Piece {
+                text: format!(" {key} "),
+                key: true,
+                bar: Some(*bar),
+            });
+            continue;
+        }
+        pieces.push(Piece {
+            text: " ".to_owned(),
+            key: false,
+            bar: Some(*bar),
+        });
+        pieces.push(Piece {
+            text: key.clone(),
+            key: true,
+            bar: Some(*bar),
+        });
+        pieces.push(Piece {
+            text: format!(" {label} "),
+            key: false,
+            bar: Some(*bar),
+        });
+    }
+    pieces
+}
+
+fn labeled(pieces: &[Piece], bar: Bar) -> bool {
+    pieces
+        .iter()
+        .any(|piece| piece.bar == Some(bar) && !piece.key && piece.text.chars().any(|ch| ch != ' '))
+}
+
+/// A labeled button on hover is one reversed click. A key with no label
+/// inverts onto the bar so the pointer shows which shortcut it is on.
+fn button_colors(key: bool, hot: bool, grouped: bool, chrome: &Chrome) -> (Ink, Ink) {
+    if hot && grouped {
+        return (chrome.dark, chrome.light);
+    }
+    if key && hot {
+        return (chrome.light, chrome.dark);
+    }
+    if key {
+        (chrome.dark, chrome.light)
+    } else {
+        (chrome.light, chrome.bar)
+    }
 }
 
 fn fit_bar(bars: &[(Bar, &str, &str)], cols: usize) -> Vec<(Bar, String, String)> {
@@ -285,9 +355,39 @@ mod tests {
     use crate::platform::Platform;
 
     #[test]
+    fn a_labeled_button_reverses_while_the_pointer_is_on_it() {
+        let files = Files::new(PathBuf::from("/tmp"), Platform::Unix, &BTreeMap::new());
+        let idle = paint(&files, &Chrome::default(), 8, 80, None, None);
+        let enter = idle
+            .hits
+            .iter()
+            .find(|hit| hit.act == Act::Bar(Bar::Enter))
+            .unwrap();
+        let hot = paint(&files, &Chrome::default(), 8, 80, None, Some(Bar::Enter));
+        let idle_bar = idle.lines.last().unwrap();
+        let hot_bar = hot.lines.last().unwrap();
+        assert!(idle_bar.contains("\u{1b}[38;5;245;48;5;16m Open "));
+        assert!(hot_bar.contains("\u{1b}[38;5;16;48;5;245m Open "));
+        assert!(hot_bar.contains("\u{1b}[38;5;245;48;5;16m Move "));
+        assert!(enter.x1 > enter.x0);
+    }
+
+    #[test]
+    fn a_key_without_a_label_inverts_on_hover() {
+        let files = Files::new(PathBuf::from("/tmp"), Platform::Unix, &BTreeMap::new());
+        let idle = paint(&files, &Chrome::default(), 8, 24, None, None);
+        let hot = paint(&files, &Chrome::default(), 8, 24, None, Some(Bar::Enter));
+        let idle_bar = idle.lines.last().unwrap();
+        let hot_bar = hot.lines.last().unwrap();
+        assert!(idle_bar.contains("\u{1b}[38;5;16;48;5;245m ENTER "));
+        assert!(hot_bar.contains("\u{1b}[38;5;245;48;5;16m ENTER "));
+        assert!(hot_bar.contains("\u{1b}[38;5;16;48;5;245m ↑ "));
+    }
+
+    #[test]
     fn a_narrow_bar_keeps_keys_and_drops_long_labels() {
         let files = Files::new(PathBuf::from("/tmp"), Platform::Unix, &BTreeMap::new());
-        let frame = paint(&files, &Chrome::default(), 8, 24, None);
+        let frame = paint(&files, &Chrome::default(), 8, 24, None, None);
         let bar = frame.lines.last().unwrap();
         let plain = strip(bar);
         assert!(plain.contains("ENTER"));
@@ -306,7 +406,7 @@ mod tests {
                 len: 24,
             }),
         )]);
-        let frame = paint(&files, &Chrome::default(), 10, 40, None);
+        let frame = paint(&files, &Chrome::default(), 10, 40, None, None);
         let plain = frame
             .lines
             .iter()
@@ -331,7 +431,7 @@ mod tests {
                 len: 1,
             }),
         )]);
-        let frame = paint(&files, &Chrome::default(), 10, 40, None);
+        let frame = paint(&files, &Chrome::default(), 10, 40, None, None);
         let line = &frame.lines[3];
         assert!(!line.contains('\n'));
         assert!(sgr_only(line));
