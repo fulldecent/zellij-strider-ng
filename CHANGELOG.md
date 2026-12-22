@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.1.1](https://github.com/fulldecent/zellij-strider-ng/compare/v1.1.0...v1.1.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* measure names by grapheme width ([fe513ca](https://github.com/fulldecent/zellij-strider-ng/commit/fe513cab565c28c9e6b7f5c2f47b82830ac858fb))
+* measure names by grapheme width ([7036509](https://github.com/fulldecent/zellij-strider-ng/commit/7036509efdf504d20e531147eb050766212e0db4))
+* measure row layout by grapheme width ([fb5511e](https://github.com/fulldecent/zellij-strider-ng/commit/fb5511ed3e02eb8751cfef150a35945b3e8f004e))
+
 ## [1.1.0](https://github.com/fulldecent/zellij-strider-ng/compare/v1.0.0...v1.1.0) (2026-12-02)
 
 
