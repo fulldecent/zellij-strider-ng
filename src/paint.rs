@@ -4,6 +4,7 @@
 
 use unicode_width::UnicodeWidthChar;
 use unicode_width::UnicodeWidthStr;
+use zellij_tile::graphemes;
 
 use crate::chrome::{Chrome, Ink};
 use crate::model::{format_size, Bar, Files};
@@ -270,22 +271,24 @@ fn bar_width(bars: &[(Bar, String, String)]) -> usize {
 }
 
 fn fit_end(text: &str, cols: usize) -> String {
-    if UnicodeWidthStr::width(text) <= cols {
+    if graphemes::display_width(text) <= cols {
         return text.to_owned();
     }
     let budget = cols.saturating_sub(1);
-    let mut kept = String::new();
+    let clusters: Vec<_> = graphemes::clusters(text).collect();
+    let mut kept = Vec::new();
     let mut width = 0usize;
-    for ch in text.chars().rev() {
-        let next = UnicodeWidthChar::width(ch).unwrap_or(0);
+    for (cluster, next) in clusters.into_iter().rev() {
         if width + next > budget {
             break;
         }
-        kept.push(ch);
+        kept.push(cluster);
         width += next;
     }
-    let mut out: String = kept.chars().rev().collect();
-    out.insert(0, '…');
+    let mut out = String::from('…');
+    for cluster in kept.into_iter().rev() {
+        out.push_str(cluster);
+    }
     out
 }
 
