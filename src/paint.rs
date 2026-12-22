@@ -82,8 +82,8 @@ pub fn paint(
 fn paint_row(row: &crate::model::Row, cols: usize, chrome: &Chrome) -> String {
     let (name, marks) = visible_marks(&row.name, &row.marks);
     let size = row.size.map(format_size).unwrap_or_default();
-    let name_width = UnicodeWidthStr::width(name.as_str());
-    let size_width = UnicodeWidthStr::width(size.as_str());
+    let name_width = graphemes::display_width(&name);
+    let size_width = graphemes::display_width(&size);
     let (name, size) = if size.is_empty() {
         (fit_end(&name, cols), String::new())
     } else if name_width + size_width + 1 < cols {
@@ -92,9 +92,8 @@ fn paint_row(row: &crate::model::Row, cols: usize, chrome: &Chrome) -> String {
         (fit_end(&name, cols), String::new())
     };
     if row.selected {
-        let gap = cols.saturating_sub(
-            UnicodeWidthStr::width(name.as_str()) + UnicodeWidthStr::width(size.as_str()),
-        );
+        let gap =
+            cols.saturating_sub(graphemes::display_width(&name) + graphemes::display_width(&size));
         let text = format!("{name}{}{size}", " ".repeat(gap));
         return paint_plain(&text, chrome.selected_fg, chrome.selected_bg, cols);
     }
@@ -107,9 +106,9 @@ fn paint_row(row: &crate::model::Row, cols: usize, chrome: &Chrome) -> String {
         chrome.ctrl,
         chrome.bar,
     ));
-    let used = UnicodeWidthStr::width(name.as_str());
+    let used = graphemes::display_width(&name);
     if !size.is_empty() {
-        let gap = cols.saturating_sub(used + UnicodeWidthStr::width(size.as_str()));
+        let gap = cols.saturating_sub(used + graphemes::display_width(&size));
         out.push_str(&paint_plain(
             &" ".repeat(gap),
             chrome.light,
@@ -120,7 +119,7 @@ fn paint_row(row: &crate::model::Row, cols: usize, chrome: &Chrome) -> String {
             &size,
             chrome.ctrl,
             chrome.bar,
-            UnicodeWidthStr::width(size.as_str()),
+            graphemes::display_width(&size),
         ));
     } else {
         let gap = cols.saturating_sub(used);
@@ -294,7 +293,7 @@ fn fit_end(text: &str, cols: usize) -> String {
 
 fn paint_marked(text: &str, marks: &[usize], fg: Ink, mark: Ink, bg: Ink) -> String {
     if marks.is_empty() {
-        return paint_plain(text, fg, bg, UnicodeWidthStr::width(text));
+        return paint_plain(text, fg, bg, graphemes::display_width(text));
     }
     let marked: std::collections::BTreeSet<usize> = marks.iter().copied().collect();
     let mut out = String::new();
@@ -331,7 +330,7 @@ fn visible_marks(text: &str, marks: &[usize]) -> (String, Vec<usize>) {
 
 fn paint_plain(text: &str, fg: Ink, bg: Ink, cols: usize) -> String {
     let text = visible(text);
-    let pad = cols.saturating_sub(UnicodeWidthStr::width(text.as_str()));
+    let pad = cols.saturating_sub(graphemes::display_width(&text));
     format!(
         "\u{1b}[0m\u{1b}[{};{}m{text}{}\u{1b}[0m",
         fg.fg(),
@@ -381,15 +380,13 @@ mod tests {
         assert_eq!(graphemes::display_width(&fit_end("abcd", 4)), 4);
 
         let combining = "e\u{0301}clair";
-        let cut = fit_end(combining, 4);
-        assert!(cut.starts_with('…'));
-        assert!(!cut.contains('\u{0301}') || cut.contains("e\u{0301}"));
-        assert!(graphemes::display_width(&cut) <= 4);
+        assert_eq!(fit_end(combining, 6), combining);
+        assert_eq!(fit_end(combining, 4), "…air");
+        assert_eq!(fit_end("xe\u{0301}", 2), "xe\u{0301}");
 
         let family = "👨‍👩‍👧‍👦ab";
-        let family_cut = fit_end(family, 3);
-        assert!(graphemes::display_width(&family_cut) <= 3);
-        assert!(!family_cut.contains('👨') || family_cut.contains("👨‍👩‍👧‍👦"));
+        assert_eq!(fit_end(family, 5), family);
+        assert_eq!(fit_end(family, 3), "…ab");
 
         let wide = fit_end("ab漢", 3);
         assert!(graphemes::display_width(&wide) <= 3);
