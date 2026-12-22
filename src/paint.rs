@@ -376,6 +376,27 @@ mod tests {
     }
 
     #[test]
+    fn fit_end_keeps_grapheme_clusters_and_the_width_limit() {
+        assert_eq!(fit_end("abcd", 4), "abcd");
+        assert_eq!(graphemes::display_width(&fit_end("abcd", 4)), 4);
+
+        let combining = "e\u{0301}clair";
+        let cut = fit_end(combining, 4);
+        assert!(cut.starts_with('…'));
+        assert!(!cut.contains('\u{0301}') || cut.contains("e\u{0301}"));
+        assert!(graphemes::display_width(&cut) <= 4);
+
+        let family = "👨‍👩‍👧‍👦ab";
+        let family_cut = fit_end(family, 3);
+        assert!(graphemes::display_width(&family_cut) <= 3);
+        assert!(!family_cut.contains('👨') || family_cut.contains("👨‍👩‍👧‍👦"));
+
+        let wide = fit_end("ab漢", 3);
+        assert!(graphemes::display_width(&wide) <= 3);
+        assert_ne!(wide, "ab漢");
+    }
+
+    #[test]
     fn a_key_without_a_label_inverts_on_hover() {
         let files = Files::new(PathBuf::from("/tmp"), Platform::Unix, &BTreeMap::new());
         let idle = paint(&files, &Chrome::default(), 8, 24, None, None);
