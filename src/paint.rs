@@ -151,26 +151,42 @@ fn key_bar(
     let mut hits = Vec::new();
     let mut out = String::new();
     let mut x = 0usize;
-    for piece in &pieces {
-        let width = UnicodeWidthStr::width(piece.text.as_str());
-        if x + width > cols && x > 0 {
+    let mut index = 0usize;
+    while index < pieces.len() {
+        let start = index;
+        if pieces[index].bar.is_none() {
+            index += 1;
+        }
+        let bar = pieces.get(index).and_then(|piece| piece.bar);
+        while index < pieces.len() && pieces[index].bar == bar {
+            index += 1;
+        }
+        let run = &pieces[start..index];
+        let run_width: usize = run
+            .iter()
+            .map(|piece| UnicodeWidthStr::width(piece.text.as_str()))
+            .sum();
+        if x + run_width > cols && x > 0 {
             break;
         }
-        if let Some(bar) = piece.bar {
-            if let Some((_, end, last)) = hits.last_mut() {
-                if *last == bar && *end == x {
-                    *end = x + width;
+        for piece in run {
+            let width = UnicodeWidthStr::width(piece.text.as_str());
+            if let Some(bar) = piece.bar {
+                if let Some((_, end, last)) = hits.last_mut() {
+                    if *last == bar && *end == x {
+                        *end = x + width;
+                    } else {
+                        hits.push((x, x + width, bar));
+                    }
                 } else {
                     hits.push((x, x + width, bar));
                 }
-            } else {
-                hits.push((x, x + width, bar));
             }
+            let hot = piece.bar.is_some() && piece.bar == hovered;
+            let (fg, bg) = button_colors(piece.key, hot, grouped, chrome);
+            out.push_str(&paint_plain(&piece.text, fg, bg, width));
+            x += width;
         }
-        let hot = piece.bar.is_some() && piece.bar == hovered;
-        let (fg, bg) = button_colors(piece.key, hot, grouped, chrome);
-        out.push_str(&paint_plain(&piece.text, fg, bg, width));
-        x += width;
     }
     if x < cols {
         out.push_str(&paint_plain("", chrome.ctrl, chrome.bar, cols - x));
@@ -180,20 +196,48 @@ fn key_bar(
 
 fn pieces_of(drawn: &[(Bar, String, String)]) -> Vec<Piece> {
     let mut pieces = Vec::new();
-    for (bar, key, label) in drawn {
+    let mut previous_key_only = false;
+    for (index, (bar, key, label)) in drawn.iter().enumerate() {
         if label.is_empty() {
+            if previous_key_only {
+                pieces.push(Piece {
+                    text: "  ".to_owned(),
+                    key: false,
+                    bar: None,
+                });
+            } else if index > 0 {
+                pieces.push(Piece {
+                    text: " ".to_owned(),
+                    key: false,
+                    bar: None,
+                });
+            }
             pieces.push(Piece {
-                text: format!(" {key} "),
+                text: key.clone(),
                 key: true,
                 bar: Some(*bar),
             });
+            previous_key_only = true;
             continue;
         }
-        pieces.push(Piece {
-            text: " ".to_owned(),
-            key: false,
-            bar: Some(*bar),
-        });
+        if previous_key_only {
+            pieces.push(Piece {
+                text: " ".to_owned(),
+                key: false,
+                bar: None,
+            });
+            pieces.push(Piece {
+                text: " ".to_owned(),
+                key: false,
+                bar: Some(*bar),
+            });
+        } else {
+            pieces.push(Piece {
+                text: " ".to_owned(),
+                key: false,
+                bar: Some(*bar),
+            });
+        }
         pieces.push(Piece {
             text: key.clone(),
             key: true,
@@ -204,6 +248,7 @@ fn pieces_of(drawn: &[(Bar, String, String)]) -> Vec<Piece> {
             key: false,
             bar: Some(*bar),
         });
+        previous_key_only = false;
     }
     pieces
 }
@@ -215,7 +260,7 @@ fn labeled(pieces: &[Piece], bar: Bar) -> bool {
 }
 
 /// A labeled button on hover is one reversed click. A key with no label
-/// inverts onto the bar so the pointer shows which shortcut it is on.
+/// is reversed while idle, and hover turns that glyph back to the bar.
 fn button_colors(key: bool, hot: bool, grouped: bool, chrome: &Chrome) -> (Ink, Ink) {
     if hot && grouped {
         return (chrome.dark, chrome.light);
@@ -258,14 +303,9 @@ fn fit_bar(bars: &[(Bar, &str, &str)], cols: usize) -> Vec<(Bar, String, String)
 }
 
 fn bar_width(bars: &[(Bar, String, String)]) -> usize {
-    bars.iter()
-        .map(|(_, key, label)| {
-            if label.is_empty() {
-                UnicodeWidthStr::width(key.as_str()) + 2
-            } else {
-                UnicodeWidthStr::width(key.as_str()) + UnicodeWidthStr::width(label.as_str()) + 3
-            }
-        })
+    pieces_of(bars)
+        .iter()
+        .map(|piece| UnicodeWidthStr::width(piece.text.as_str()))
         .sum()
 }
 
@@ -365,13 +405,23 @@ mod tests {
             .iter()
             .find(|hit| hit.act == Act::Bar(Bar::Enter))
             .unwrap();
+        let up = idle
+            .hits
+            .iter()
+            .find(|hit| hit.act == Act::Bar(Bar::Up))
+            .unwrap();
         let hot = paint(&files, &Chrome::default(), 8, 80, None, Some(Bar::Enter));
         let idle_bar = idle.lines.last().unwrap();
         let hot_bar = hot.lines.last().unwrap();
+        assert!(idle_bar.starts_with("\u{1b}[0m\u{1b}[38;5;245;48;5;16m "));
+        assert!(idle_bar.contains("\u{1b}[38;5;16;48;5;245m↑"));
         assert!(idle_bar.contains("\u{1b}[38;5;245;48;5;16m Open "));
         assert!(hot_bar.contains("\u{1b}[38;5;16;48;5;245m Open "));
+        assert!(hot_bar.contains("\u{1b}[38;5;16;48;5;245mENTER"));
         assert!(hot_bar.contains("\u{1b}[38;5;245;48;5;16m Move "));
+        assert_eq!(up.x0, 0);
         assert!(enter.x1 > enter.x0);
+        assert!(enter.x1 - enter.x0 > "ENTER".len());
     }
 
     #[test]
@@ -397,12 +447,55 @@ mod tests {
     fn a_key_without_a_label_inverts_on_hover() {
         let files = Files::new(PathBuf::from("/tmp"), Platform::Unix, &BTreeMap::new());
         let idle = paint(&files, &Chrome::default(), 8, 24, None, None);
+        let enter = idle
+            .hits
+            .iter()
+            .find(|hit| hit.act == Act::Bar(Bar::Enter))
+            .unwrap();
+        let up = idle
+            .hits
+            .iter()
+            .find(|hit| hit.act == Act::Bar(Bar::Up))
+            .unwrap();
         let hot = paint(&files, &Chrome::default(), 8, 24, None, Some(Bar::Enter));
         let idle_bar = idle.lines.last().unwrap();
         let hot_bar = hot.lines.last().unwrap();
-        assert!(idle_bar.contains("\u{1b}[38;5;16;48;5;245m ENTER "));
-        assert!(hot_bar.contains("\u{1b}[38;5;245;48;5;16m ENTER "));
-        assert!(hot_bar.contains("\u{1b}[38;5;16;48;5;245m ↑ "));
+        let idle_plain = strip(idle_bar);
+        assert!(idle_plain.starts_with('↑'));
+        assert!(idle_bar.contains("\u{1b}[38;5;16;48;5;245mENTER"));
+        assert!(idle_bar.contains("\u{1b}[38;5;16;48;5;245m↑"));
+        assert!(!idle_bar.contains("\u{1b}[38;5;16;48;5;245m ENTER"));
+        assert!(!idle_bar.contains("\u{1b}[38;5;16;48;5;245m ↑"));
+        assert!(idle_bar.contains("\u{1b}[38;5;245;48;5;16m "));
+        assert!(hot_bar.contains("\u{1b}[38;5;245;48;5;16mENTER"));
+        assert!(hot_bar.contains("\u{1b}[38;5;16;48;5;245m↑"));
+        assert!(!hot_bar.contains("\u{1b}[38;5;245;48;5;16m ENTER"));
+        assert_eq!(up.x0, 0);
+        assert_eq!(up.x1, 1);
+        assert_eq!(enter.x1 - enter.x0, "ENTER".len());
+    }
+
+    #[test]
+    fn an_unnamed_key_keeps_two_spaces_before_a_labeled_button() {
+        let drawn = [
+            (Bar::Enter, "ENTER".to_owned(), String::new()),
+            (Bar::UpDir, "←".to_owned(), "Up".to_owned()),
+        ];
+        let pieces = pieces_of(&drawn);
+        let text: String = pieces.iter().map(|piece| piece.text.as_str()).collect();
+        assert_eq!(text, "ENTER  ← Up ");
+        assert_eq!(bar_width(&drawn), UnicodeWidthStr::width(text.as_str()));
+        let up = pieces
+            .iter()
+            .filter(|piece| piece.bar == Some(Bar::UpDir))
+            .count();
+        assert_eq!(up, 3);
+        let pad = pieces
+            .iter()
+            .position(|piece| piece.bar == Some(Bar::UpDir))
+            .unwrap();
+        assert_eq!(pieces[pad].text, " ");
+        assert_eq!(pieces[pad - 1].bar, None);
     }
 
     #[test]
