@@ -224,12 +224,12 @@ fn pieces_of(drawn: &[(Bar, String, String)]) -> Vec<Piece> {
             pieces.push(Piece {
                 text: " ".to_owned(),
                 key: false,
-                bar: Some(*bar),
+                bar: None,
             });
             pieces.push(Piece {
                 text: " ".to_owned(),
                 key: false,
-                bar: None,
+                bar: Some(*bar),
             });
         } else {
             pieces.push(Piece {
@@ -485,6 +485,17 @@ mod tests {
         let text: String = pieces.iter().map(|piece| piece.text.as_str()).collect();
         assert_eq!(text, "ENTER  ← Up ");
         assert_eq!(bar_width(&drawn), UnicodeWidthStr::width(text.as_str()));
+        let up = pieces
+            .iter()
+            .filter(|piece| piece.bar == Some(Bar::UpDir))
+            .count();
+        assert_eq!(up, 3);
+        let pad = pieces
+            .iter()
+            .position(|piece| piece.bar == Some(Bar::UpDir))
+            .unwrap();
+        assert_eq!(pieces[pad].text, " ");
+        assert_eq!(pieces[pad - 1].bar, None);
     }
 
     #[test]
