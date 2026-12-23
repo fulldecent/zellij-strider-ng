@@ -196,11 +196,18 @@ fn key_bar(
 
 fn pieces_of(drawn: &[(Bar, String, String)]) -> Vec<Piece> {
     let mut pieces = Vec::new();
+    let mut previous_key_only = false;
     for (index, (bar, key, label)) in drawn.iter().enumerate() {
         if label.is_empty() {
-            if index > 0 {
+            if previous_key_only {
                 pieces.push(Piece {
                     text: "  ".to_owned(),
+                    key: false,
+                    bar: None,
+                });
+            } else if index > 0 {
+                pieces.push(Piece {
+                    text: " ".to_owned(),
                     key: false,
                     bar: None,
                 });
@@ -210,13 +217,27 @@ fn pieces_of(drawn: &[(Bar, String, String)]) -> Vec<Piece> {
                 key: true,
                 bar: Some(*bar),
             });
+            previous_key_only = true;
             continue;
         }
-        pieces.push(Piece {
-            text: " ".to_owned(),
-            key: false,
-            bar: Some(*bar),
-        });
+        if previous_key_only {
+            pieces.push(Piece {
+                text: " ".to_owned(),
+                key: false,
+                bar: Some(*bar),
+            });
+            pieces.push(Piece {
+                text: " ".to_owned(),
+                key: false,
+                bar: None,
+            });
+        } else {
+            pieces.push(Piece {
+                text: " ".to_owned(),
+                key: false,
+                bar: Some(*bar),
+            });
+        }
         pieces.push(Piece {
             text: key.clone(),
             key: true,
@@ -227,6 +248,7 @@ fn pieces_of(drawn: &[(Bar, String, String)]) -> Vec<Piece> {
             key: false,
             bar: Some(*bar),
         });
+        previous_key_only = false;
     }
     pieces
 }
@@ -281,19 +303,10 @@ fn fit_bar(bars: &[(Bar, &str, &str)], cols: usize) -> Vec<(Bar, String, String)
 }
 
 fn bar_width(bars: &[(Bar, String, String)]) -> usize {
-    let mut width = 0usize;
-    for (index, (_, key, label)) in bars.iter().enumerate() {
-        if label.is_empty() {
-            if index > 0 {
-                width += 2;
-            }
-            width += UnicodeWidthStr::width(key.as_str());
-        } else {
-            width +=
-                UnicodeWidthStr::width(key.as_str()) + UnicodeWidthStr::width(label.as_str()) + 3;
-        }
-    }
-    width
+    pieces_of(bars)
+        .iter()
+        .map(|piece| UnicodeWidthStr::width(piece.text.as_str()))
+        .sum()
 }
 
 fn fit_end(text: &str, cols: usize) -> String {
@@ -460,6 +473,18 @@ mod tests {
         assert_eq!(up.x0, 0);
         assert_eq!(up.x1, 1);
         assert_eq!(enter.x1 - enter.x0, "ENTER".len());
+    }
+
+    #[test]
+    fn an_unnamed_key_keeps_two_spaces_before_a_labeled_button() {
+        let drawn = [
+            (Bar::Enter, "ENTER".to_owned(), String::new()),
+            (Bar::UpDir, "←".to_owned(), "Up".to_owned()),
+        ];
+        let pieces = pieces_of(&drawn);
+        let text: String = pieces.iter().map(|piece| piece.text.as_str()).collect();
+        assert_eq!(text, "ENTER  ← Up ");
+        assert_eq!(bar_width(&drawn), UnicodeWidthStr::width(text.as_str()));
     }
 
     #[test]
