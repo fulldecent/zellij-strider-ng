@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.1.2](https://github.com/fulldecent/zellij-strider-ng/compare/v1.1.1...v1.1.2) (2026-12-23)
+
+
+### Bug Fixes
+
+* classify skipped commits by subject and ignore superseded pending releases ([dcb4bfa](https://github.com/fulldecent/zellij-strider-ng/commit/dcb4bfa3e306c4f23abf88ca971aea06e5832e7b))
+* keep a labeled button continuous after an unnamed key ([9d055a6](https://github.com/fulldecent/zellij-strider-ng/commit/9d055a6d1388a5bb2329e7286e9c28f703130b8c))
+* keep two spaces after an unnamed key ([f7eef98](https://github.com/fulldecent/zellij-strider-ng/commit/f7eef9824b016f86b1a2fb97bf9833b32c23ae04))
+* match mixed-case feat, fix, and perf subjects ([53fc46d](https://github.com/fulldecent/zellij-strider-ng/commit/53fc46d4db4d2ddc4533c455d597b174c60c6d08))
+* refresh the skipped-release baseline and keep tags on main ([1af0e7c](https://github.com/fulldecent/zellij-strider-ng/commit/1af0e7c2092cd31d16100346d38c515d080fc219))
+* reverse only unlabeled keys and keep two margin spaces ([f8be0ec](https://github.com/fulldecent/zellij-strider-ng/commit/f8be0ec3e7b4d31d73b7e7f717bee89c57d6a5a1))
+* skip the release scan when HEAD is already published ([a093e2a](https://github.com/fulldecent/zellij-strider-ng/commit/a093e2a538f27565bfd6391d447c60e5a414f251))
+* treat a draft release as still unpublished ([6cfaabb](https://github.com/fulldecent/zellij-strider-ng/commit/6cfaabbfa886ff3d8dec3ff0de587609a09b62b8))
+* use a published release or the bootstrap tag as the scan baseline ([7ab86c1](https://github.com/fulldecent/zellij-strider-ng/commit/7ab86c1189292a7fe86d533492ebd1d86f80ec04))
+* use an unreleased version tag as the bootstrap scan baseline ([5cf1645](https://github.com/fulldecent/zellij-strider-ng/commit/5cf1645c5b8d5acb43f33d5be6e1eb6dfdad0dea))
+
 ## [1.1.1](https://github.com/fulldecent/zellij-strider-ng/compare/v1.1.0...v1.1.1) (2026-12-22)
 
 
